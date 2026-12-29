@@ -275,7 +275,7 @@ with tab_evaluar:
                 </style>
                 <div class="ia-box">
                     <span class="ia-robot">🤖</span>
-                    <div><b>IA dice:</b> {msg_ia}</div>
+                    <div><b>Jose predictor dice:</b> {msg_ia}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
