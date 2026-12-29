@@ -189,7 +189,7 @@ def evaluar_regla(valor, operador, umbral):
 # ==========================================
 # INTERFAZ CON PESTAÑAS
 # ==========================================
-st.title("🚌 Gestión y Predictor de Fallas en Buses de Jose Parada")
+st.title("🚌 Gestión y Predictor de Fallas en Buses")
 
 tab_evaluar, tab_buses, tab_fallas = st.tabs([
     "🔍 Evaluar / Predecir Bus",
@@ -232,6 +232,55 @@ with tab_evaluar:
         st.divider()
         col_izq, col_der = st.columns([1, 2])
         with col_izq:
+            if prob >= 70:
+                msg_ia = (
+                    "¡Alerta! Detecto alto riesgo de falla, mejor enviarlo a"
+                    " taller."
+                )
+                color_borde = "#ef4444"
+                fondo_msg = "#fef2f2"
+            elif prob >= 35:
+                msg_ia = "Ojo aquí: conviene agendar una revisión preventiva pronto."
+                color_borde = "#f59e0b"
+                fondo_msg = "#fffbeb"
+            else:
+                msg_ia = "Todo se ve en orden. El bus está operando con normalidad."
+                color_borde = "#22c55e"
+                fondo_msg = "#f0fdf4"
+
+            st.markdown(
+                f"""
+                <style>
+                @keyframes flotar-bot {{
+                    0%, 100% {{ transform: translateY(0px) rotate(0deg); }}
+                    50% {{ transform: translateY(-5px) rotate(6deg); }}
+                }}
+                .ia-box {{
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    margin-bottom: 10px;
+                    padding: 8px 12px;
+                    border-radius: 12px;
+                    border-left: 4px solid {color_borde};
+                    background-color: {fondo_msg};
+                    font-size: 0.85rem;
+                    color: #1f2937;
+                }}
+                .ia-robot {{
+                    font-size: 2rem;
+                    display: inline-block;
+                    animation: flotar-bot 1.8s ease-in-out infinite;
+                }}
+                </style>
+                <div class="ia-box">
+                    <span class="ia-robot">🤖</span>
+                    <div><b>IA dice:</b> {msg_ia}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
             st.metric("Probabilidad de falla (IA)", f"{prob:.1f} %")
             if prob >= 70:
                 st.error("🔴 ESTADO ROJO: Enviar a taller urgente.")
