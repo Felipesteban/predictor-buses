@@ -189,7 +189,7 @@ def evaluar_regla(valor, operador, umbral):
 # ==========================================
 # INTERFAZ CON PESTAÑAS
 # ==========================================
-st.title("🚌 Gestión y Predictor de Fallas en Buses de Jose parada")
+st.title("🚌 Gestión y Predictor de Fallas en Buses de  José miguel el predictor ")
 
 tab_evaluar, tab_buses, tab_fallas = st.tabs([
     "🔍 Evaluar / Predecir Bus",
@@ -275,7 +275,7 @@ with tab_evaluar:
                 </style>
                 <div class="ia-box">
                     <span class="ia-robot">🤖</span>
-                    <div><b>Jose predictor dice:</b> {msg_ia}</div>
+                    <div><b>José Miguel predictor dice:</b> {msg_ia}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
