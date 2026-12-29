@@ -189,7 +189,7 @@ def evaluar_regla(valor, operador, umbral):
 # ==========================================
 # INTERFAZ CON PESTAÑAS
 # ==========================================
-st.title("🚌 Gestión y Predictor de Fallas en Buses")
+st.title("🚌 Gestión y Predictor de Fallas en Buses de Jose parada")
 
 tab_evaluar, tab_buses, tab_fallas = st.tabs([
     "🔍 Evaluar / Predecir Bus",
