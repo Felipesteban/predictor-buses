@@ -24,7 +24,6 @@ def init_db():
     conn = get_conn()
     cur = conn.cursor()
 
-    # Tabla de buses registrados
     cur.execute("""
         CREATE TABLE IF NOT EXISTS buses (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,7 +37,6 @@ def init_db():
         )
     """)
 
-    # Tabla mantenedor de fallas configurables
     cur.execute("""
         CREATE TABLE IF NOT EXISTS mantenedor_fallas (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +49,6 @@ def init_db():
         )
     """)
 
-    # Datos de ejemplo si las tablas están vacías
     cur.execute("SELECT COUNT(*) FROM buses")
     if cur.fetchone()[0] == 0:
         buses_demo = [
@@ -180,232 +177,4 @@ PARAMETROS_LABELS = {
 def evaluar_regla(valor, operador, umbral):
     if operador == ">":
         return valor > umbral
-    if operador == ">=":
-        return valor >= umbral
-    if operador == "<":
-        return valor < umbral
-    if operador == "<=":
-        return valor <= umbral
-    return False
-
-
-# ==========================================
-# INTERFAZ CON PESTAÑAS
-# ==========================================
-st.title("🚌 Gestión y Predictor de Fallas en Buses")
-
-tab_evaluar, tab_buses, tab_fallas = st.tabs([
-    "🔍 Evaluar / Predecir Bus",
-    "🚌 Registro de Buses",
-    "⚙️ Mantenedor de Fallas",
-])
-
-# ------------------------------------------
-# PESTAÑA 1: EVALUAR / PREDECIR BUS
-# ------------------------------------------
-with tab_evaluar:
-    conn = get_conn()
-    df_buses = pd.read_sql_query("SELECT * FROM buses ORDER BY patente", conn)
-    df_fallas = pd.read_sql_query("SELECT * FROM mantenedor_fallas", conn)
-    conn.close()
-
-    if df_buses.empty:
-        st.info(
-            "Aún no hay buses registrados. Ve a la pestaña **Registro de Buses**"
-            " para agregar el primero."
-        )
-    else:
-        patente_sel = st.selectbox(
-            "Selecciona un bus registrado para evaluar:",
-            df_buses["patente"].tolist(),
-        )
-        bus = df_buses[df_buses["patente"] == patente_sel].iloc[0]
-
-        st.markdown(f"### {bus['patente']} — *{bus['modelo']}*")
-        c1, c2, c3, c4, c5 = st.columns(5)
-        c1.metric("Km desde mantención", f"{int(bus['km_desde_mantencion']):,}")
-        c2.metric("Temperatura", f"{bus['temp_refrigerante_c']} °C")
-        c3.metric("Voltaje", f"{bus['voltaje_bateria_v']} V")
-        c4.metric("Presión aire", f"{bus['presion_aire_bar']} bar")
-        c5.metric("Vibración", f"{bus['vibracion_motor']}")
-
-        entrada = pd.DataFrame([{col: bus[col] for col in features}])
-        prob = modelo.predict_proba(entrada[features])[0][1] * 100
-
-        st.divider()
-        col_izq, col_der = st.columns([1, 2])
-        with col_izq:
-            st.metric("Probabilidad de falla (IA)", f"{prob:.1f} %")
-            if prob >= 70:
-                st.error("🔴 ESTADO ROJO: Enviar a taller urgente.")
-            elif prob >= 35:
-                st.warning("🟡 ESTADO AMARILLO: Agendar revisión preventiva.")
-            else:
-                st.success("🟢 ESTADO VERDE: Operativo normal.")
-
-        with col_der:
-            st.subheader("Posibles fallas detectadas (según tu Mantenedor)")
-            alertas = []
-            for _, regla in df_fallas.iterrows():
-                val_bus = float(bus[regla["parametro"]])
-                if evaluar_regla(
-                    val_bus, regla["operador"], float(regla["umbral"])
-                ):
-                    alertas.append({
-                        "Falla": regla["nombre_falla"],
-                        "Severidad": regla["severidad"],
-                        "Detalle": (
-                            f"{PARAMETROS_LABELS[regla['parametro']]} ="
-                            f" {val_bus} ({regla['operador']}"
-                            f" {regla['umbral']})"
-                        ),
-                        "Recomendación": regla["recomendacion"],
-                    })
-
-            if alertas:
-                st.dataframe(
-                    pd.DataFrame(alertas),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-            else:
-                st.success(
-                    "No se activó ninguna regla del mantenedor para este bus."
-                )
-
-# ------------------------------------------
-# PESTAÑA 2: REGISTRO DE BUSES
-# ------------------------------------------
-with tab_buses:
-    st.subheader("Registrar nuevo bus")
-    with st.form("form_nuevo_bus", clear_on_submit=True):
-        col1, col2 = st.columns(2)
-        with col1:
-            patente = st.text_input("Patente o ID (ej. BUS-205)").strip().upper()
-            modelo_bus = st.text_input("Marca / Modelo (ej. Mercedes-Benz O500)")
-            km = st.number_input("Km desde última mantención", 0, 100000, 10000, 500)
-            temp = st.number_input("Temperatura refrigerante (°C)", 50.0, 130.0, 88.0, 0.5)
-        with col2:
-            voltaje = st.number_input("Voltaje batería (V)", 10.0, 32.0, 26.5, 0.1)
-            presion = st.number_input("Presión de aire / frenos (bar)", 0.0, 15.0, 8.5, 0.1)
-            vibracion = st.number_input("Índice de vibración motor (1 a 5)", 0.0, 10.0, 2.0, 0.1)
-
-        if st.form_submit_button("Guardar Bus", type="primary"):
-            if not patente:
-                st.error("Debes ingresar una patente o ID.")
-            else:
-                try:
-                    conn = get_conn()
-                    conn.execute(
-                        """
-                        INSERT INTO buses (
-                            patente, modelo, km_desde_mantencion,
-                            temp_refrigerante_c, voltaje_bateria_v,
-                            presion_aire_bar, vibracion_motor
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            patente,
-                            modelo_bus or "Sin especificar",
-                            int(km),
-                            float(temp),
-                            float(voltaje),
-                            float(presion),
-                            float(vibracion),
-                        ),
-                    )
-                    conn.commit()
-                    conn.close()
-                    st.success(f"Bus **{patente}** registrado correctamente.")
-                    st.rerun()
-                except sqlite3.IntegrityError:
-                    st.error(f"Ya existe un bus con la patente **{patente}**.")
-
-    st.divider()
-    st.subheader("Flota registrada")
-    conn = get_conn()
-    df_buses_all = pd.read_sql_query("SELECT * FROM buses ORDER BY patente", conn)
-    conn.close()
-    st.dataframe(df_buses_all, use_container_width=True, hide_index=True)
-
-    if not df_buses_all.empty:
-        col_del, _ = st.columns([1, 2])
-        with col_del:
-            bus_del = st.selectbox(
-                "Eliminar un bus",
-                df_buses_all["patente"].tolist(),
-                key="del_bus_select",
-            )
-            if st.button("Eliminar Bus Seleccionado"):
-                conn = get_conn()
-                conn.execute("DELETE FROM buses WHERE patente = ?", (bus_del,))
-                conn.commit()
-                conn.close()
-                st.rerun()
-
-# ------------------------------------------
-# PESTAÑA 3: MANTENEDOR DE FALLAS
-# ------------------------------------------
-with tab_fallas:
-    st.subheader("Configurar nueva regla de falla")
-    with st.form("form_nueva_falla", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        with c1:
-            nombre_falla = st.text_input("Nombre de la falla (ej. Fuga de refrigerante)")
-            parametro = st.selectbox(
-                "Parámetro que la activa",
-                options=list(PARAMETROS_LABELS.keys()),
-                format_func=lambda k: PARAMETROS_LABELS[k],
-            )
-            operador = st.selectbox("Condición", [">", ">=", "<", "<="])
-        with c2:
-            umbral = st.number_input("Valor umbral", value=95.0, step=0.5)
-            severidad = st.selectbox("Severidad", ["Baja", "Media", "Alta", "Crítica"])
-            recomendacion = st.text_input("Recomendación para el taller")
-
-        if st.form_submit_button("Agregar Falla al Mantenedor", type="primary"):
-            if not nombre_falla.strip():
-                st.error("Debes escribir el nombre de la falla.")
-            else:
-                conn = get_conn()
-                conn.execute(
-                    """
-                    INSERT INTO mantenedor_fallas (
-                        nombre_falla, parametro, operador, umbral, severidad, recomendacion
-                    ) VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        nombre_falla.strip(),
-                        parametro,
-                        operador,
-                        float(umbral),
-                        severidad,
-                        recomendacion.strip(),
-                    ),
-                )
-                conn.commit()
-                conn.close()
-                st.success(f"Falla **{nombre_falla}** agregada al mantenedor.")
-                st.rerun()
-
-    st.divider()
-    st.subheader("Tabla de fallas configuradas")
-    conn = get_conn()
-    df_fallas_all = pd.read_sql_query("SELECT * FROM mantenedor_fallas", conn)
-    conn.close()
-    st.dataframe(df_fallas_all, use_container_width=True, hide_index=True)
-
-    if not df_fallas_all.empty:
-        col_fdel, _ = st.columns([1, 2])
-        with col_fdel:
-            id_del = st.selectbox(
-                "Eliminar regla por ID",
-                df_fallas_all["id"].tolist(),
-                key="del_falla_select",
-            )
-            if st.button("Eliminar Regla Seleccionada"):
-                conn = get_conn()
-                conn.execute("DELETE FROM mantenedor_fallas WHERE id = ?", (int(id_del),))
-                conn.commit()
-                conn.close()
-                st.rerun()
+    if operador
