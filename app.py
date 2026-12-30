@@ -41,6 +41,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS mantenedor_fallas (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nombre_falla TEXT NOT NULL,
+            codigo falla TEXT NOT NULL,            
             parametro TEXT NOT NULL,
             operador TEXT NOT NULL,
             umbral REAL NOT NULL,
