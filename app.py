@@ -186,6 +186,9 @@ PARAMETROS_LABELS = {
     "vibracion_motor": "Índice vibración motor (1 a 5)",
 }
 
+OPERADORES = [">", ">=", "<", "<="]
+SEVERIDADES = ["Baja", "Media", "Alta", "Crítica"]
+
 
 def evaluar_regla(valor, operador, umbral):
     if operador == ">":
@@ -508,7 +511,7 @@ with tab_buses:
                 st.rerun()
 
 # ------------------------------------------
-# PESTAÑA 3: MANTENEDOR DE FALLAS
+# PESTAÑA 3: MANTENEDOR DE FALLAS (CREAR, EDITAR, ELIMINAR)
 # ------------------------------------------
 with tab_fallas:
     st.subheader("Configurar nueva regla de falla")
@@ -522,10 +525,10 @@ with tab_fallas:
                 options=list(PARAMETROS_LABELS.keys()),
                 format_func=lambda k: PARAMETROS_LABELS[k],
             )
-            operador = st.selectbox("Condición", [">", ">=", "<", "<="])
+            operador = st.selectbox("Condición", OPERADORES)
         with c2:
             umbral = st.number_input("Valor umbral", value=95.0, step=0.5)
-            severidad = st.selectbox("Severidad", ["Baja", "Media", "Alta", "Crítica"])
+            severidad = st.selectbox("Severidad", SEVERIDADES)
             recomendacion = st.text_input("Recomendación para el taller")
 
         if st.form_submit_button("Agregar Falla al Mantenedor", type="primary"):
@@ -565,14 +568,93 @@ with tab_fallas:
     st.dataframe(df_fallas_vista, use_container_width=True, hide_index=True)
 
     if not df_fallas_all.empty:
+        opciones_fallas = {
+            f"{row['codigo_falla'] or 'Sin código'} — {row['nombre_falla']}": int(row["id"])
+            for _, row in df_fallas_all.iterrows()
+        }
+
+        st.divider()
+        st.subheader("✏️ Editar regla de falla existente")
+        falla_edit_label = st.selectbox(
+            "Selecciona la regla que deseas editar:",
+            list(opciones_fallas.keys()),
+            key="edit_falla_select",
+        )
+        id_a_editar = opciones_fallas[falla_edit_label]
+        falla_actual = df_fallas_all[df_fallas_all["id"] == id_a_editar].iloc[0]
+
+        lista_params = list(PARAMETROS_LABELS.keys())
+        idx_param = lista_params.index(falla_actual["parametro"]) if falla_actual["parametro"] in lista_params else 0
+        idx_op = OPERADORES.index(falla_actual["operador"]) if falla_actual["operador"] in OPERADORES else 0
+        idx_sev = SEVERIDADES.index(falla_actual["severidad"]) if falla_actual["severidad"] in SEVERIDADES else 0
+
+        with st.form(f"form_editar_falla_{id_a_editar}"):
+            fc1, fc2 = st.columns(2)
+            with fc1:
+                edit_codigo = (
+                    st.text_input("Código falla", value=str(falla_actual["codigo_falla"] or ""))
+                    .strip()
+                    .upper()
+                )
+                edit_nombre = st.text_input(
+                    "Nombre de la falla", value=str(falla_actual["nombre_falla"])
+                )
+                edit_parametro = st.selectbox(
+                    "Parámetro que la activa",
+                    options=lista_params,
+                    index=idx_param,
+                    format_func=lambda k: PARAMETROS_LABELS[k],
+                )
+                edit_operador = st.selectbox("Condición", OPERADORES, index=idx_op)
+            with fc2:
+                edit_umbral = st.number_input(
+                    "Valor umbral", value=float(falla_actual["umbral"]), step=0.5
+                )
+                edit_severidad = st.selectbox("Severidad", SEVERIDADES, index=idx_sev)
+                edit_recomendacion = st.text_input(
+                    "Recomendación para el taller",
+                    value=str(falla_actual["recomendacion"] or ""),
+                )
+
+            if st.form_submit_button("Guardar Cambios en Regla", type="primary"):
+                if not edit_codigo or not edit_nombre.strip():
+                    st.error("El código y el nombre de la falla no pueden estar vacíos.")
+                else:
+                    conn = get_conn()
+                    conn.execute(
+                        """
+                        UPDATE mantenedor_fallas
+                        SET codigo_falla = ?,
+                            nombre_falla = ?,
+                            parametro = ?,
+                            operador = ?,
+                            umbral = ?,
+                            severidad = ?,
+                            recomendacion = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            edit_codigo,
+                            edit_nombre.strip(),
+                            edit_parametro,
+                            edit_operador,
+                            float(edit_umbral),
+                            edit_severidad,
+                            edit_recomendacion.strip(),
+                            id_a_editar,
+                        ),
+                    )
+                    conn.commit()
+                    conn.close()
+                    st.success(f"Regla **{edit_codigo} - {edit_nombre}** actualizada correctamente.")
+                    st.rerun()
+
+        st.divider()
+        st.subheader("🗑️ Eliminar regla de falla")
         col_fdel, _ = st.columns([1, 2])
         with col_fdel:
-            opciones_fallas = {
-                f"{row['codigo_falla'] or 'Sin código'} — {row['nombre_falla']}": int(row["id"])
-                for _, row in df_fallas_all.iterrows()
-            }
             falla_del_label = st.selectbox(
-                "Eliminar regla",
+                "Selecciona una regla para eliminar",
                 list(opciones_fallas.keys()),
                 key="del_falla_select",
             )
