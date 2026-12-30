@@ -40,8 +40,8 @@ def init_db():
     cur.execute("""
         CREATE TABLE IF NOT EXISTS mantenedor_fallas (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            codigo_falla TEXT,
             nombre_falla TEXT NOT NULL,
-            codigo falla TEXT NOT NULL,            
             parametro TEXT NOT NULL,
             operador TEXT NOT NULL,
             umbral REAL NOT NULL,
@@ -49,6 +49,13 @@ def init_db():
             recomendacion TEXT
         )
     """)
+
+    # Migración automática si la tabla ya existía sin la columna codigo_falla
+    cur.execute("PRAGMA table_info(mantenedor_fallas)")
+    columnas_existentes = [col[1] for col in cur.fetchall()]
+    if "codigo_falla" not in columnas_existentes:
+        cur.execute("ALTER TABLE mantenedor_fallas ADD COLUMN codigo_falla TEXT")
+        conn.commit()
 
     cur.execute("SELECT COUNT(*) FROM buses")
     if cur.fetchone()[0] == 0:
@@ -71,6 +78,7 @@ def init_db():
     if cur.fetchone()[0] == 0:
         fallas_demo = [
             (
+                "F-001",
                 "Sobrecalentamiento de motor",
                 "temp_refrigerante_c",
                 ">",
@@ -79,6 +87,7 @@ def init_db():
                 "Revisar radiador, termostato y nivel de refrigerante.",
             ),
             (
+                "F-002",
                 "Baja presión de frenos neumáticos",
                 "presion_aire_bar",
                 "<",
@@ -87,6 +96,7 @@ def init_db():
                 "Inspeccionar compresor, válvulas y posibles fugas de aire.",
             ),
             (
+                "F-003",
                 "Falla en sistema eléctrico / batería",
                 "voltaje_bateria_v",
                 "<",
@@ -95,6 +105,7 @@ def init_db():
                 "Medir alternador y estado de carga de baterías.",
             ),
             (
+                "F-004",
                 "Mantención preventiva vencida",
                 "km_desde_mantencion",
                 ">",
@@ -103,6 +114,7 @@ def init_db():
                 "Programar cambio de aceite, filtros y revisión general.",
             ),
             (
+                "F-005",
                 "Vibración anormal en motor/soportes",
                 "vibracion_motor",
                 ">",
@@ -114,8 +126,8 @@ def init_db():
         cur.executemany(
             """
             INSERT INTO mantenedor_fallas (
-                nombre_falla, parametro, operador, umbral, severidad, recomendacion
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                codigo_falla, nombre_falla, parametro, operador, umbral, severidad, recomendacion
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             fallas_demo,
         )
@@ -190,7 +202,7 @@ def evaluar_regla(valor, operador, umbral):
 # ==========================================
 # INTERFAZ CON PESTAÑAS
 # ==========================================
-st.title("🚌 Gestión y Predictor de Fallas Predibus ")
+st.title("🚌 Gestión y Predictor de Fallas en Buses")
 
 tab_evaluar, tab_buses, tab_fallas = st.tabs([
     "🔍 Evaluar / Predecir Bus",
@@ -276,7 +288,7 @@ with tab_evaluar:
                 </style>
                 <div class="ia-box">
                     <span class="ia-robot">🤖</span>
-                    <div><b>José Miguel predictor dice:</b> {msg_ia}</div>
+                    <div><b>IA dice:</b> {msg_ia}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -299,6 +311,7 @@ with tab_evaluar:
                     val_bus, regla["operador"], float(regla["umbral"])
                 ):
                     alertas.append({
+                        "Código Falla": regla["codigo_falla"] or "-",
                         "Falla": regla["nombre_falla"],
                         "Severidad": regla["severidad"],
                         "Detalle": (
@@ -373,7 +386,10 @@ with tab_buses:
     conn = get_conn()
     df_buses_all = pd.read_sql_query("SELECT * FROM buses ORDER BY patente", conn)
     conn.close()
-    st.dataframe(df_buses_all, use_container_width=True, hide_index=True)
+
+    # Mostrar tabla SIN la columna 'id'
+    df_buses_vista = df_buses_all.drop(columns=["id"])
+    st.dataframe(df_buses_vista, use_container_width=True, hide_index=True)
 
     if not df_buses_all.empty:
         st.divider()
@@ -499,6 +515,7 @@ with tab_fallas:
     with st.form("form_nueva_falla", clear_on_submit=True):
         c1, c2 = st.columns(2)
         with c1:
+            codigo_falla = st.text_input("Código falla (ej. F-006)").strip().upper()
             nombre_falla = st.text_input("Nombre de la falla (ej. Fuga de refrigerante)")
             parametro = st.selectbox(
                 "Parámetro que la activa",
@@ -512,17 +529,18 @@ with tab_fallas:
             recomendacion = st.text_input("Recomendación para el taller")
 
         if st.form_submit_button("Agregar Falla al Mantenedor", type="primary"):
-            if not nombre_falla.strip():
-                st.error("Debes escribir el nombre de la falla.")
+            if not codigo_falla or not nombre_falla.strip():
+                st.error("Debes escribir el código y el nombre de la falla.")
             else:
                 conn = get_conn()
                 conn.execute(
                     """
                     INSERT INTO mantenedor_fallas (
-                        nombre_falla, parametro, operador, umbral, severidad, recomendacion
-                    ) VALUES (?, ?, ?, ?, ?, ?)
+                        codigo_falla, nombre_falla, parametro, operador, umbral, severidad, recomendacion
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        codigo_falla,
                         nombre_falla.strip(),
                         parametro,
                         operador,
@@ -533,7 +551,7 @@ with tab_fallas:
                 )
                 conn.commit()
                 conn.close()
-                st.success(f"Falla **{nombre_falla}** agregada al mantenedor.")
+                st.success(f"Falla **{codigo_falla} - {nombre_falla}** agregada al mantenedor.")
                 st.rerun()
 
     st.divider()
@@ -541,19 +559,27 @@ with tab_fallas:
     conn = get_conn()
     df_fallas_all = pd.read_sql_query("SELECT * FROM mantenedor_fallas", conn)
     conn.close()
-    st.dataframe(df_fallas_all, use_container_width=True, hide_index=True)
+
+    # Mostrar tabla SIN la columna 'id'
+    df_fallas_vista = df_fallas_all.drop(columns=["id"])
+    st.dataframe(df_fallas_vista, use_container_width=True, hide_index=True)
 
     if not df_fallas_all.empty:
         col_fdel, _ = st.columns([1, 2])
         with col_fdel:
-            id_del = st.selectbox(
-                "Eliminar regla por ID",
-                df_fallas_all["id"].tolist(),
+            opciones_fallas = {
+                f"{row['codigo_falla'] or 'Sin código'} — {row['nombre_falla']}": int(row["id"])
+                for _, row in df_fallas_all.iterrows()
+            }
+            falla_del_label = st.selectbox(
+                "Eliminar regla",
+                list(opciones_fallas.keys()),
                 key="del_falla_select",
             )
             if st.button("Eliminar Regla Seleccionada"):
+                id_a_eliminar = opciones_fallas[falla_del_label]
                 conn = get_conn()
-                conn.execute("DELETE FROM mantenedor_fallas WHERE id = ?", (int(id_del),))
+                conn.execute("DELETE FROM mantenedor_fallas WHERE id = ?", (id_a_eliminar,))
                 conn.commit()
                 conn.close()
                 st.rerun()
